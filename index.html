@@ -133,7 +133,7 @@
     .chip-input-row { display: flex; gap: 10px; align-items: center; }
     .chip-input-row input { flex: 1; }
     .chip-input-row .chips-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
-    .result { margin-top: 10px; font-size: 16px; font-weight: 600; }
+    .result { margin-top: 10px; font-size: 16px; font-weight: 600; display: block; }
     .result.win  { color: var(--green); }
     .result.loss { color: var(--red); }
     .result.even { color: var(--muted); }
@@ -178,10 +178,10 @@
   <div id="cards"></div>
 </div>
 
-<!-- Screen 3: Tally -->
+<!-- Screen 3: Tally (chip entry) -->
 <div id="screen-tally" class="screen">
   <div class="header">
-    <h1>Final Tally</h1>
+    <h1>Enter Chips</h1>
     <p>Enter chips returned for each player</p>
   </div>
   <div id="tally-cards"></div>
@@ -191,8 +191,22 @@
   </div>
   <div class="btn-row">
     <button class="btn-blue" onclick="show('screen-tracker')">← Back</button>
-    <button class="btn-gold" onclick="reset()">New Session</button>
+    <button class="btn-red" onclick="showSummary()">End Session</button>
   </div>
+</div>
+
+<!-- Screen 4: Summary -->
+<div id="screen-summary" class="screen">
+  <div class="header">
+    <h1>Session Summary</h1>
+    <p>Profit / Loss</p>
+  </div>
+  <div id="summary-list"></div>
+  <div class="tally-summary">
+    <div class="label">Total Pot</div>
+    <div class="big" id="summary-pot"></div>
+  </div>
+  <button class="btn-full btn-gold" onclick="reset()">New Session</button>
 </div>
 
 <script>
@@ -294,14 +308,41 @@
   }
 
   function calcResult(i) {
-    const chips = parseInt(document.getElementById(`chips-${i}`).value) || 0;
-    const returned = (chips / CHIPS_PER_BUYIN) * BUYIN;
-    const spent = players[i].buyins * BUYIN;
-    const net = returned - spent;
+    const raw = document.getElementById(`chips-${i}`).value;
     const el = document.getElementById(`result-${i}`);
-    if (chips === 0) { el.className = 'result even'; el.textContent = '—'; return; }
+    if (raw === '') { el.className = 'result even'; el.textContent = '—'; return; }
+    const chips = parseInt(raw);
+    const net = (chips / CHIPS_PER_BUYIN) * BUYIN - players[i].buyins * BUYIN;
     el.className = `result ${net > 0 ? 'win' : net < 0 ? 'loss' : 'even'}`;
     el.textContent = net > 0 ? `+$${net.toFixed(2)}` : net < 0 ? `-$${Math.abs(net).toFixed(2)}` : 'Break even';
+  }
+
+  function showSummary() {
+    const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+    document.getElementById('summary-pot').textContent = `$${total}`;
+    document.getElementById('summary-list').innerHTML = players.map((p, i) => {
+      const raw = document.getElementById(`chips-${i}`)?.value ?? '';
+      const chips = raw === '' ? null : parseInt(raw);
+      const spent = p.buyins * BUYIN;
+      let resultHTML;
+      if (chips === null) {
+        resultHTML = `<span class="result even">No chips entered</span>`;
+      } else {
+        const net = (chips / CHIPS_PER_BUYIN) * BUYIN - spent;
+        const cls = net > 0 ? 'win' : net < 0 ? 'loss' : 'even';
+        const txt = net > 0 ? `+$${net.toFixed(2)}` : net < 0 ? `-$${Math.abs(net).toFixed(2)}` : 'Break even';
+        resultHTML = `<span class="result ${cls}">${txt}</span>`;
+      }
+      return `
+        <div class="tally-card" style="margin-bottom:12px">
+          <div class="tally-header">
+            <h3>${p.name}</h3>
+            <div class="spent-info">${p.buyins} buyin${p.buyins !== 1 ? 's' : ''} · $${spent}</div>
+          </div>
+          <div class="tally-body">${resultHTML}</div>
+        </div>`;
+    }).join('');
+    show('screen-summary');
   }
 
   function reset() {
