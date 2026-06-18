@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Buyin Tracker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface2: #21262d;
+      --border: #30363d;
+      --gold: #f0b429;
+      --gold-dark: #c98a00;
+      --green: #3fb950;
+      --red: #f85149;
+      --blue: #58a6ff;
+      --text: #e6edf3;
+      --muted: #8b949e;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 16px);
+    }
+
+    .screen { display: none; max-width: 480px; margin: 0 auto; padding: 0 16px 24px; }
+    .screen.active { display: block; }
+
+    /* Header */
+    .header {
+      text-align: center; padding: 20px 16px 16px;
+      border-bottom: 1px solid var(--border);
+      margin: 0 -16px 20px;
+    }
+    .header h1 { font-size: 22px; color: var(--gold); letter-spacing: 0.5px; }
+    .header p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+    /* Inputs & Buttons */
+    input {
+      width: 100%; padding: 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); font-size: 16px;
+    }
+    input:focus { outline: none; border-color: var(--gold); }
+    input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+
+    button {
+      border: none; border-radius: 10px; cursor: pointer;
+      font-size: 16px; font-weight: 600; touch-action: manipulation;
+      transition: opacity 0.1s;
+    }
+    button:active { opacity: 0.75; }
+
+    .btn-gold  { background: var(--gold); color: #000; }
+    .btn-green { background: var(--green); color: #000; }
+    .btn-red   { background: var(--red); color: #fff; }
+    .btn-blue  { background: var(--blue); color: #000; }
+    .btn-full  { width: 100%; padding: 16px; font-size: 17px; }
+
+    /* Setup */
+    .add-row { display: flex; gap: 10px; margin-bottom: 14px; }
+    .add-row input { flex: 1; }
+    .add-row button { padding: 14px 18px; white-space: nowrap; }
+
+    .player-list { list-style: none; margin-bottom: 20px; }
+    .player-list li {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px; background: var(--surface); border-radius: 10px;
+      margin-bottom: 8px; border: 1px solid var(--border);
+    }
+    .player-list li .name { font-size: 16px; }
+    .player-list li .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .remove-btn { background: transparent; color: var(--red); border: 1px solid var(--red); padding: 6px 12px; font-size: 13px; }
+
+    /* Tracker */
+    .pot-bar {
+      position: sticky; top: 0; z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px; margin: 0 -16px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .pot-bar .label { color: var(--muted); font-size: 13px; }
+    .pot-bar .value { color: var(--gold); font-size: 26px; font-weight: 700; }
+
+    .player-card {
+      background: var(--surface); border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px; overflow: hidden;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+    }
+    .card-header h3 { font-size: 17px; }
+    .card-header .spent { color: var(--muted); font-size: 13px; }
+
+    .card-body { padding: 14px 16px; }
+    .buyin-row { display: flex; align-items: center; gap: 0; }
+    .buyin-row button {
+      background: var(--surface2); color: var(--text);
+      width: 52px; height: 52px; font-size: 26px; padding: 0;
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    .buyin-row button:first-child { border-radius: 10px 0 0 10px; border-right: none; }
+    .buyin-row button:last-child  { border-radius: 0 10px 10px 0; border-left: none; }
+    .buyin-count {
+      flex: 1; text-align: center; font-size: 28px; font-weight: 700;
+      background: var(--bg); padding: 10px 0;
+      border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+
+    /* Tally */
+    .tally-card {
+      background: var(--surface); border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 12px;
+    }
+    .tally-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+    }
+    .tally-header h3 { font-size: 17px; }
+    .tally-header .spent-info { color: var(--muted); font-size: 13px; }
+    .tally-body { padding: 14px 16px; }
+    .chip-input-row { display: flex; gap: 10px; align-items: center; }
+    .chip-input-row input { flex: 1; }
+    .chip-input-row .chips-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .result { margin-top: 10px; font-size: 16px; font-weight: 600; }
+    .result.win  { color: var(--green); }
+    .result.loss { color: var(--red); }
+    .result.even { color: var(--muted); }
+
+    .tally-summary {
+      background: var(--surface); border-radius: 12px;
+      border: 1px solid var(--border);
+      padding: 16px; margin-bottom: 20px; text-align: center;
+    }
+    .tally-summary .label { color: var(--muted); font-size: 14px; }
+    .tally-summary .big { font-size: 28px; font-weight: 700; color: var(--gold); margin-top: 4px; }
+
+    .btn-row { display: flex; gap: 10px; }
+    .btn-row button { flex: 1; padding: 16px; font-size: 16px; }
+  </style>
+</head>
+<body>
+
+<!-- Screen 1: Setup -->
+<div id="screen-setup" class="screen active">
+  <div class="header">
+    <h1>🃏 Buyin Tracker</h1>
+    <p>Add players to get started</p>
+  </div>
+  <div class="add-row">
+    <input id="player-input" type="text" placeholder="Player name" autocomplete="off" />
+    <button class="btn-gold" onclick="addPlayer()">Add</button>
+  </div>
+  <ul id="player-list" class="player-list"></ul>
+  <button class="btn-full btn-green" onclick="startSession()">Start Session</button>
+</div>
+
+<!-- Screen 2: Tracker -->
+<div id="screen-tracker" class="screen">
+  <div class="pot-bar">
+    <div>
+      <div class="label">Total Pot</div>
+      <div class="value" id="pot-value">$0</div>
+    </div>
+    <button class="btn-red" style="padding:10px 16px" onclick="endSession()">End Session</button>
+  </div>
+  <div id="cards"></div>
+</div>
+
+<!-- Screen 3: Tally -->
+<div id="screen-tally" class="screen">
+  <div class="header">
+    <h1>Final Tally</h1>
+    <p>Enter chips returned for each player</p>
+  </div>
+  <div id="tally-cards"></div>
+  <div class="tally-summary">
+    <div class="label">Total Pot</div>
+    <div class="big" id="tally-pot"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn-blue" onclick="show('screen-tracker')">← Back</button>
+    <button class="btn-gold" onclick="reset()">New Session</button>
+  </div>
+</div>
+
+<script>
+  const BUYIN = 50;
+  const CHIPS_PER_BUYIN = 1000;
+
+  let players = [];
+
+  function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    window.scrollTo(0, 0);
+  }
+
+  function addPlayer() {
+    const input = document.getElementById('player-input');
+    const name = input.value.trim();
+    if (!name) return;
+    players.push({ name, buyins: 1 });
+    input.value = '';
+    input.focus();
+    renderSetup();
+  }
+
+  document.getElementById('player-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addPlayer();
+  });
+
+  function removePlayer(i) {
+    players.splice(i, 1);
+    renderSetup();
+  }
+
+  function renderSetup() {
+    document.getElementById('player-list').innerHTML = players.map((p, i) => `
+      <li>
+        <div>
+          <div class="name">${p.name}</div>
+          <div class="meta">1 buyin · $${BUYIN}</div>
+        </div>
+        <button class="remove-btn" onclick="removePlayer(${i})">Remove</button>
+      </li>`).join('');
+  }
+
+  function startSession() {
+    if (players.length === 0) return alert('Add at least one player.');
+    renderTracker();
+    show('screen-tracker');
+  }
+
+  function renderTracker() {
+    document.getElementById('cards').innerHTML = players.map((p, i) => `
+      <div class="player-card">
+        <div class="card-header">
+          <h3>${p.name}</h3>
+          <div class="spent" id="spent-${i}">$${p.buyins * BUYIN} spent</div>
+        </div>
+        <div class="card-body">
+          <div class="buyin-row">
+            <button onclick="changeBuyin(${i}, -1)">−</button>
+            <div class="buyin-count" id="count-${i}">${p.buyins}</div>
+            <button onclick="changeBuyin(${i}, 1)">+</button>
+          </div>
+        </div>
+      </div>`).join('');
+    updatePot();
+  }
+
+  function changeBuyin(i, delta) {
+    players[i].buyins = Math.max(0, players[i].buyins + delta);
+    document.getElementById(`count-${i}`).textContent = players[i].buyins;
+    document.getElementById(`spent-${i}`).textContent = `$${players[i].buyins * BUYIN} spent`;
+    updatePot();
+  }
+
+  function updatePot() {
+    const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+    document.getElementById('pot-value').textContent = `$${total}`;
+  }
+
+  function endSession() {
+    const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+    document.getElementById('tally-pot').textContent = `$${total}`;
+    document.getElementById('tally-cards').innerHTML = players.map((p, i) => `
+      <div class="tally-card">
+        <div class="tally-header">
+          <h3>${p.name}</h3>
+          <div class="spent-info">${p.buyins} buyin${p.buyins !== 1 ? 's' : ''} · $${p.buyins * BUYIN}</div>
+        </div>
+        <div class="tally-body">
+          <div class="chip-input-row">
+            <input type="number" inputmode="numeric" placeholder="Chips returned" id="chips-${i}" oninput="calcResult(${i})" />
+            <span class="chips-label">chips</span>
+          </div>
+          <div class="result even" id="result-${i}">—</div>
+        </div>
+      </div>`).join('');
+    show('screen-tally');
+  }
+
+  function calcResult(i) {
+    const chips = parseInt(document.getElementById(`chips-${i}`).value) || 0;
+    const returned = (chips / CHIPS_PER_BUYIN) * BUYIN;
+    const spent = players[i].buyins * BUYIN;
+    const net = returned - spent;
+    const el = document.getElementById(`result-${i}`);
+    if (chips === 0) { el.className = 'result even'; el.textContent = '—'; return; }
+    el.className = `result ${net > 0 ? 'win' : net < 0 ? 'loss' : 'even'}`;
+    el.textContent = net > 0 ? `+$${net.toFixed(2)}` : net < 0 ? `-$${Math.abs(net).toFixed(2)}` : 'Break even';
+  }
+
+  function reset() {
+    players = [];
+    renderSetup();
+    show('screen-setup');
+  }
+</script>
+</body>
+</html>
