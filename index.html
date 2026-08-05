@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Buyin Tracker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
@@ -63,6 +64,7 @@
     .btn-green { background: var(--green); color: #000; }
     .btn-red   { background: var(--red); color: #fff; }
     .btn-blue  { background: var(--blue); color: #000; }
+    .btn-grey  { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
     .btn-full  { width: 100%; padding: 16px; font-size: 17px; }
 
     /* Setup */
@@ -148,6 +150,74 @@
 
     .btn-row { display: flex; gap: 10px; }
     .btn-row button { flex: 1; padding: 16px; font-size: 16px; }
+
+    /* Summary export buttons */
+    .export-row {
+      display: flex; gap: 10px; margin-bottom: 12px;
+    }
+    .export-row button { flex: 1; padding: 14px; font-size: 15px; }
+
+    /* Snapshot target — the card rendered off-screen for html2canvas */
+    #snapshot-target {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 360px;
+      background: #0d1117;
+      padding: 24px 20px;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #e6edf3;
+    }
+    #snapshot-target .snap-title {
+      text-align: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: #f0b429;
+      margin-bottom: 4px;
+    }
+    #snapshot-target .snap-subtitle {
+      text-align: center;
+      font-size: 13px;
+      color: #8b949e;
+      margin-bottom: 16px;
+    }
+    #snapshot-target .snap-card {
+      background: #161b22;
+      border-radius: 12px;
+      border: 1px solid #30363d;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    #snapshot-target .snap-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 14px;
+      border-bottom: 1px solid #30363d;
+    }
+    #snapshot-target .snap-card-header .snap-name { font-size: 16px; font-weight: 600; }
+    #snapshot-target .snap-card-header .snap-meta { font-size: 12px; color: #8b949e; }
+    #snapshot-target .snap-card-body { padding: 10px 14px; }
+    #snapshot-target .snap-result { font-size: 16px; font-weight: 700; }
+    #snapshot-target .snap-result.win  { color: #3fb950; }
+    #snapshot-target .snap-result.loss { color: #f85149; }
+    #snapshot-target .snap-result.even { color: #8b949e; }
+    #snapshot-target .snap-pot {
+      background: #161b22;
+      border-radius: 12px;
+      border: 1px solid #30363d;
+      padding: 14px;
+      text-align: center;
+      margin-top: 14px;
+    }
+    #snapshot-target .snap-pot .snap-pot-label { font-size: 13px; color: #8b949e; }
+    #snapshot-target .snap-pot .snap-pot-value { font-size: 26px; font-weight: 700; color: #f0b429; margin-top: 2px; }
+    #snapshot-target .snap-footer {
+      text-align: center;
+      font-size: 11px;
+      color: #8b949e;
+      margin-top: 14px;
+    }
   </style>
 </head>
 <body>
@@ -206,20 +276,55 @@
     <div class="label">Total Pot</div>
     <div class="big" id="summary-pot"></div>
   </div>
+  <div class="export-row">
+    <button class="btn-grey" onclick="exportCSV()">📄 Export CSV</button>
+    <button class="btn-grey" onclick="exportImage()">📸 Save Image</button>
+  </div>
   <button class="btn-full btn-gold" onclick="reset()">New Session</button>
 </div>
+
+<!-- Off-screen element rendered by html2canvas for the image export -->
+<div id="snapshot-target"></div>
 
 <script>
   const BUYIN = 50;
   const CHIPS_PER_BUYIN = 1000;
+  const STORAGE_KEY = 'poker-tally-state';
 
-  let players = [];
+  let players = [];        // [{ name, buyins }]
+  let tallyChips = [];     // parallel array of chip strings entered on tally screen
+  let currentScreen = 'screen-setup';
+
+  // ── Persistence ───────────────────────────────────────────────────────────────
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ players, tallyChips, currentScreen }));
+    } catch (_) {}
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+
+  function clearState() {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  }
+
+  // ── Screen routing ────────────────────────────────────────────────────────────
 
   function show(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById(id).classList.add('active');
+    currentScreen = id;
     window.scrollTo(0, 0);
+    saveState();
   }
+
+  // ── Setup screen ──────────────────────────────────────────────────────────────
 
   function addPlayer() {
     const input = document.getElementById('player-input');
@@ -229,6 +334,7 @@
     input.value = '';
     input.focus();
     renderSetup();
+    saveState();
   }
 
   document.getElementById('player-input').addEventListener('keydown', e => {
@@ -238,6 +344,7 @@
   function removePlayer(i) {
     players.splice(i, 1);
     renderSetup();
+    saveState();
   }
 
   function renderSetup() {
@@ -253,9 +360,12 @@
 
   function startSession() {
     if (players.length === 0) return alert('Add at least one player.');
+    tallyChips = new Array(players.length).fill('');
     renderTracker();
     show('screen-tracker');
   }
+
+  // ── Tracker screen ────────────────────────────────────────────────────────────
 
   function renderTracker() {
     document.getElementById('cards').innerHTML = players.map((p, i) => `
@@ -280,6 +390,7 @@
     document.getElementById(`count-${i}`).textContent = players[i].buyins;
     document.getElementById(`spent-${i}`).textContent = `$${players[i].buyins * BUYIN} spent`;
     updatePot();
+    saveState();
   }
 
   function updatePot() {
@@ -287,9 +398,16 @@
     document.getElementById('pot-value').textContent = `$${total}`;
   }
 
+  // ── Tally screen ──────────────────────────────────────────────────────────────
+
   function endSession() {
     const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
     document.getElementById('tally-pot').textContent = `$${total}`;
+    renderTallyCards();
+    show('screen-tally');
+  }
+
+  function renderTallyCards() {
     document.getElementById('tally-cards').innerHTML = players.map((p, i) => `
       <div class="tally-card">
         <div class="tally-header">
@@ -298,40 +416,64 @@
         </div>
         <div class="tally-body">
           <div class="chip-input-row">
-            <input type="number" inputmode="numeric" placeholder="Chips returned" id="chips-${i}" oninput="calcResult(${i})" />
+            <input type="number" inputmode="numeric" placeholder="Chips returned"
+                   id="chips-${i}" value="${tallyChips[i] ?? ''}" oninput="onChipsInput(${i})" />
             <span class="chips-label">chips</span>
           </div>
           <div class="result even" id="result-${i}">—</div>
         </div>
       </div>`).join('');
-    show('screen-tally');
+    // Re-evaluate any already-saved chip values so results show after restore
+    players.forEach((_, i) => { if (tallyChips[i] !== '') calcResult(i); });
+  }
+
+  function onChipsInput(i) {
+    tallyChips[i] = document.getElementById(`chips-${i}`).value;
+    calcResult(i);
+    saveState();
   }
 
   function calcResult(i) {
-    const raw = document.getElementById(`chips-${i}`).value;
+    const raw = document.getElementById(`chips-${i}`)?.value ?? tallyChips[i] ?? '';
     const el = document.getElementById(`result-${i}`);
+    if (!el) return;
     if (raw === '') { el.className = 'result even'; el.textContent = '—'; return; }
-    const chips = parseInt(raw);
-    const net = (chips / CHIPS_PER_BUYIN) * BUYIN - players[i].buyins * BUYIN;
+    const net = computeNet(i, parseInt(raw));
     el.className = `result ${net > 0 ? 'win' : net < 0 ? 'loss' : 'even'}`;
-    el.textContent = net > 0 ? `+$${net.toFixed(2)}` : net < 0 ? `-$${Math.abs(net).toFixed(2)}` : 'Break even';
+    el.textContent = formatNet(net);
   }
+
+  function computeNet(playerIdx, chips) {
+    return (chips / CHIPS_PER_BUYIN) * BUYIN - players[playerIdx].buyins * BUYIN;
+  }
+
+  function formatNet(net) {
+    if (net > 0) return `+$${net.toFixed(2)}`;
+    if (net < 0) return `-$${Math.abs(net).toFixed(2)}`;
+    return 'Break even';
+  }
+
+  // ── Summary screen ────────────────────────────────────────────────────────────
 
   function showSummary() {
     const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
     document.getElementById('summary-pot').textContent = `$${total}`;
-    document.getElementById('summary-list').innerHTML = players.map((p, i) => {
-      const raw = document.getElementById(`chips-${i}`)?.value ?? '';
+    document.getElementById('summary-list').innerHTML = buildSummaryRows();
+    show('screen-summary');
+  }
+
+  function buildSummaryRows() {
+    return players.map((p, i) => {
+      const raw = tallyChips[i] ?? '';
       const chips = raw === '' ? null : parseInt(raw);
       const spent = p.buyins * BUYIN;
       let resultHTML;
       if (chips === null) {
         resultHTML = `<span class="result even">No chips entered</span>`;
       } else {
-        const net = (chips / CHIPS_PER_BUYIN) * BUYIN - spent;
+        const net = computeNet(i, chips);
         const cls = net > 0 ? 'win' : net < 0 ? 'loss' : 'even';
-        const txt = net > 0 ? `+$${net.toFixed(2)}` : net < 0 ? `-$${Math.abs(net).toFixed(2)}` : 'Break even';
-        resultHTML = `<span class="result ${cls}">${txt}</span>`;
+        resultHTML = `<span class="result ${cls}">${formatNet(net)}</span>`;
       }
       return `
         <div class="tally-card" style="margin-bottom:12px">
@@ -342,14 +484,125 @@
           <div class="tally-body">${resultHTML}</div>
         </div>`;
     }).join('');
-    show('screen-summary');
   }
 
   function reset() {
     players = [];
+    tallyChips = [];
+    clearState();
     renderSetup();
     show('screen-setup');
   }
+
+  // ── CSV Export ────────────────────────────────────────────────────────────────
+
+  function exportCSV() {
+    const rows = [['Player', 'Buyins', 'Amount Spent', 'Chips Returned', 'Net P/L']];
+    players.forEach((p, i) => {
+      const raw = tallyChips[i] ?? '';
+      const chips = raw === '' ? '' : parseInt(raw);
+      const spent = p.buyins * BUYIN;
+      const net = chips === '' ? '' : computeNet(i, chips).toFixed(2);
+      rows.push([p.name, p.buyins, spent, chips, net]);
+    });
+    const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `poker-session-${formatDateForFilename()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ── Image Export ──────────────────────────────────────────────────────────────
+
+  function exportImage() {
+    const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+    const date = new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+    const cardsHTML = players.map((p, i) => {
+      const raw = tallyChips[i] ?? '';
+      const chips = raw === '' ? null : parseInt(raw);
+      const spent = p.buyins * BUYIN;
+      let resultHTML;
+      if (chips === null) {
+        resultHTML = `<span class="snap-result even">No chips entered</span>`;
+      } else {
+        const net = computeNet(i, chips);
+        const cls = net > 0 ? 'win' : net < 0 ? 'loss' : 'even';
+        resultHTML = `<span class="snap-result ${cls}">${formatNet(net)}</span>`;
+      }
+      return `
+        <div class="snap-card">
+          <div class="snap-card-header">
+            <span class="snap-name">${p.name}</span>
+            <span class="snap-meta">${p.buyins} buyin${p.buyins !== 1 ? 's' : ''} · $${spent}</span>
+          </div>
+          <div class="snap-card-body">${resultHTML}</div>
+        </div>`;
+    }).join('');
+
+    document.getElementById('snapshot-target').innerHTML = `
+      <div class="snap-title">🃏 Session Summary</div>
+      <div class="snap-subtitle">${date}</div>
+      ${cardsHTML}
+      <div class="snap-pot">
+        <div class="snap-pot-label">Total Pot</div>
+        <div class="snap-pot-value">$${total}</div>
+      </div>
+      <div class="snap-footer">Buyin Tracker</div>`;
+
+    const el = document.getElementById('snapshot-target');
+    html2canvas(el, {
+      backgroundColor: '#0d1117',
+      scale: 2,          // retina quality
+      useCORS: true,
+      logging: false,
+    }).then(canvas => {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `poker-session-${formatDateForFilename()}.png`;
+      a.click();
+    }).catch(() => alert('Image export failed. Try again.'));
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────────
+
+  function formatDateForFilename() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // ── Boot: restore saved state ─────────────────────────────────────────────────
+
+  (function restoreState() {
+    const state = loadState();
+    if (!state || !Array.isArray(state.players) || state.players.length === 0) return;
+
+    players = state.players;
+    tallyChips = Array.isArray(state.tallyChips) ? state.tallyChips : new Array(players.length).fill('');
+    const screen = state.currentScreen || 'screen-setup';
+
+    if (screen === 'screen-setup') {
+      renderSetup();
+      show('screen-setup');
+    } else if (screen === 'screen-tracker') {
+      renderTracker();
+      show('screen-tracker');
+    } else if (screen === 'screen-tally') {
+      const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+      document.getElementById('tally-pot').textContent = `$${total}`;
+      renderTallyCards();
+      show('screen-tally');
+    } else if (screen === 'screen-summary') {
+      const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+      document.getElementById('summary-pot').textContent = `$${total}`;
+      document.getElementById('summary-list').innerHTML = buildSummaryRows();
+      show('screen-summary');
+    }
+  })();
 </script>
 </body>
 </html>
