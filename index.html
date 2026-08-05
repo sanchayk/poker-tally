@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Buyin Tracker</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
@@ -277,7 +278,7 @@
     <div class="big" id="summary-pot"></div>
   </div>
   <div class="export-row">
-    <button class="btn-grey" onclick="exportCSV()">📄 Export CSV</button>
+    <button class="btn-grey" onclick="exportXLSX()">📊 Export Excel</button>
     <button class="btn-grey" onclick="exportImage()">📸 Save Image</button>
   </div>
   <button class="btn-full btn-gold" onclick="reset()">New Session</button>
@@ -293,13 +294,14 @@
 
   let players = [];        // [{ name, buyins }]
   let tallyChips = [];     // parallel array of chip strings entered on tally screen
+  let buyinLog = [];       // [{ time: ISO string, player: string, buyinNum: number, delta: number, runningPot: number }]
   let currentScreen = 'screen-setup';
 
   // ── Persistence ───────────────────────────────────────────────────────────────
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ players, tallyChips, currentScreen }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ players, tallyChips, buyinLog, currentScreen }));
     } catch (_) {}
   }
 
@@ -361,6 +363,21 @@
   function startSession() {
     if (players.length === 0) return alert('Add at least one player.');
     tallyChips = new Array(players.length).fill('');
+    buyinLog = [];
+    // Log the initial buyin for every player
+    const now = new Date().toISOString();
+    let runningPot = 0;
+    players.forEach(p => { runningPot += p.buyins * BUYIN; });
+    players.forEach(p => {
+      buyinLog.push({
+        time: now,
+        player: p.name,
+        buyinNum: 1,
+        delta: 1,
+        amount: BUYIN,
+        runningPot,
+      });
+    });
     renderTracker();
     show('screen-tracker');
   }
@@ -386,7 +403,20 @@
   }
 
   function changeBuyin(i, delta) {
-    players[i].buyins = Math.max(0, players[i].buyins + delta);
+    const prev = players[i].buyins;
+    players[i].buyins = Math.max(0, prev + delta);
+    const actual = players[i].buyins - prev; // may differ from delta if clamped at 0
+    if (actual !== 0) {
+      const runningPot = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+      buyinLog.push({
+        time: new Date().toISOString(),
+        player: players[i].name,
+        buyinNum: players[i].buyins,
+        delta: actual,
+        amount: actual * BUYIN,
+        runningPot,
+      });
+    }
     document.getElementById(`count-${i}`).textContent = players[i].buyins;
     document.getElementById(`spent-${i}`).textContent = `$${players[i].buyins * BUYIN} spent`;
     updatePot();
@@ -489,30 +519,43 @@
   function reset() {
     players = [];
     tallyChips = [];
+    buyinLog = [];
     clearState();
     renderSetup();
     show('screen-setup');
   }
 
-  // ── CSV Export ────────────────────────────────────────────────────────────────
+  // ── XLSX Export ───────────────────────────────────────────────────────────────
 
-  function exportCSV() {
-    const rows = [['Player', 'Buyins', 'Amount Spent', 'Chips Returned', 'Net P/L']];
+  function exportXLSX() {
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Summary
+    const summaryData = [['Player', 'Buyins', 'Amount Spent ($)', 'Chips Returned', 'Net P/L ($)']];
     players.forEach((p, i) => {
       const raw = tallyChips[i] ?? '';
       const chips = raw === '' ? '' : parseInt(raw);
       const spent = p.buyins * BUYIN;
-      const net = chips === '' ? '' : computeNet(i, chips).toFixed(2);
-      rows.push([p.name, p.buyins, spent, chips, net]);
+      const net = chips === '' ? '' : Number(computeNet(i, chips).toFixed(2));
+      summaryData.push([p.name, p.buyins, spent, chips === '' ? '' : chips, net]);
     });
-    const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `poker-session-${formatDateForFilename()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const ws1 = XLSX.utils.aoa_to_sheet(summaryData);
+    ws1['!cols'] = [{ wch: 18 }, { wch: 8 }, { wch: 18 }, { wch: 16 }, { wch: 12 }];
+    XLSX.utils.book_append_sheet(wb, ws1, 'Summary');
+
+    // Sheet 2: Buyin History
+    const historyData = [['Time', 'Player', 'Buyin #', 'Change', 'Amount ($)', 'Running Pot ($)']];
+    buyinLog.forEach(e => {
+      const t = new Date(e.time);
+      const timeStr = t.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+      const change = e.delta > 0 ? `+${e.delta}` : `${e.delta}`;
+      historyData.push([timeStr, e.player, e.buyinNum, change, e.amount, e.runningPot]);
+    });
+    const ws2 = XLSX.utils.aoa_to_sheet(historyData);
+    ws2['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, ws2, 'Buyin History');
+
+    XLSX.writeFile(wb, `poker-session-${formatDateForFilename()}.xlsx`);
   }
 
   // ── Image Export ──────────────────────────────────────────────────────────────
@@ -583,6 +626,7 @@
 
     players = state.players;
     tallyChips = Array.isArray(state.tallyChips) ? state.tallyChips : new Array(players.length).fill('');
+    buyinLog = Array.isArray(state.buyinLog) ? state.buyinLog : [];
     const screen = state.currentScreen || 'screen-setup';
 
     if (screen === 'screen-setup') {
