@@ -247,6 +247,10 @@
     <button class="btn-red" style="padding:10px 16px" onclick="endSession()">End Session</button>
   </div>
   <div id="cards"></div>
+  <div class="add-row">
+    <input id="late-player-input" type="text" placeholder="Add player mid-session" autocomplete="off" />
+    <button class="btn-gold" onclick="addLatePlayer()">Add</button>
+  </div>
 </div>
 
 <!-- Screen 3: Tally (chip entry) -->
@@ -422,6 +426,31 @@
     updatePot();
     saveState();
   }
+
+  function addLatePlayer() {
+    const input = document.getElementById('late-player-input');
+    const name = input.value.trim();
+    if (!name) return;
+    players.push({ name, buyins: 1 });
+    tallyChips.push('');
+    const runningPot = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
+    buyinLog.push({
+      time: new Date().toISOString(),
+      player: name,
+      buyinNum: 1,
+      delta: 1,
+      amount: BUYIN,
+      runningPot,
+    });
+    input.value = '';
+    renderTracker();
+    saveState();
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  document.getElementById('late-player-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addLatePlayer();
+  });
 
   function updatePot() {
     const total = players.reduce((sum, p) => sum + p.buyins * BUYIN, 0);
